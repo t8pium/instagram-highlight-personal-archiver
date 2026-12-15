@@ -39,6 +39,21 @@ downloads/
 *.heif
 *.bin
 
+# Custom archive destinations and browser exports
+manifest.json
+archive_manifest.json
+*.webm
+*.mov
+*.har
+*.sqlite*
+*.log
+cookies*.json
+storage_state*.json
+storageState*.json
+Login Data*
+Local State
+*.zip
+
 # Local configuration
 .env
 .env.*

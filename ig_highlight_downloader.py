@@ -37,12 +37,7 @@ BLOCKED_PROFILE_PATHS = {
     "developer",
 }
 
-MEDIA_HOST_MARKERS = (
-    "cdninstagram.com",
-    "fbcdn.net",
-    "scontent",
-    "instagram.f",
-)
+MEDIA_DOMAINS = ("cdninstagram.com", "fbcdn.net")
 
 IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 VIDEO_TYPES = {"video/mp4", "video/webm", "video/quicktime"}
@@ -217,10 +212,26 @@ def safe_name(value: str, fallback: str = "item") -> str:
 
 
 def is_likely_instagram_media_url(url: str) -> bool:
-    if not url or url.startswith("blob:") or url.startswith("data:"):
+    if not url:
         return False
-    lower = url.lower()
-    return any(marker in lower for marker in MEDIA_HOST_MARKERS)
+    try:
+        parsed = urlparse(url)
+        host = parsed.hostname or ""
+        return (
+            parsed.scheme == "https"
+            and parsed.username is None and parsed.password is None
+            and parsed.port in (443, None)
+            and any(host == d or host.endswith("." + d) for d in MEDIA_DOMAINS)
+        )
+    except ValueError:
+        return False
+
+
+def manifest_url(url: str) -> str:
+    """Keep origin and path only. Never persist query credentials or fragments."""
+    if not is_likely_instagram_media_url(url):
+        return ""
+    return urlparse(url)._replace(query="", fragment="", params="").geturl()
 
 
 def normalize_download_key(url: str) -> str:
@@ -302,14 +313,16 @@ def collect_visible_media_candidates(page) -> list[dict]:
 
 
 def download_url(context, url: str, destination: Path, content_type_hint: str = "") -> tuple[bool, str]:
+    if not is_likely_instagram_media_url(url):
+        return False, "unapproved media origin"
     destination.parent.mkdir(parents=True, exist_ok=True)
     try:
-        response = context.request.get(url, timeout=60000)
+        response = context.request.get(url, timeout=60000, max_redirects=0)
     except Exception as exc:
-        return False, f"request failed: {exc}"
+        return False, f"request failed: {type(exc).__name__}"
 
     try:
-        if response.status >= 400:
+        if not 200 <= response.status < 300:
             return False, f"HTTP {response.status}"
         body = response.body()
         if not body:
@@ -317,7 +330,7 @@ def download_url(context, url: str, destination: Path, content_type_hint: str = 
         destination.write_bytes(body)
         return True, f"saved {len(body):,} bytes"
     except Exception as exc:
-        return False, f"save failed: {exc}"
+        return False, f"save failed: {type(exc).__name__}"
 
 
 def make_media_recorder():
@@ -454,7 +467,7 @@ def archive_highlight(page, context, highlight: dict, profile_dir: Path, args, m
                     "file": str(destination.relative_to(profile_dir.parent)),
                     "highlight_id": highlight.get("id"),
                     "highlight_label": highlight.get("label"),
-                    "source_url": url,
+                    "source_url": manifest_url(url),
                     "content_type": content_type,
                     "source": candidate.get("source"),
                     "story_step": story_index,
@@ -487,7 +500,7 @@ def archive_highlight(page, context, highlight: dict, profile_dir: Path, args, m
     manifest_path = highlight_dir / "manifest.json"
     manifest_path.write_text(json.dumps(saved_items, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Finished highlight. Saved {len(saved_items)} file(s).")
-    return {"highlight": highlight, "folder": str(highlight_dir), "saved_count": len(saved_items), "items": saved_items}
+    return {"highlight": highlight, "folder": str(highlight_dir.relative_to(profile_dir)), "saved_count": len(saved_items), "items": saved_items}
 
 
 def archive_highlights(page, context, profile_url: str, highlights: list[dict], args, media_responses: list[dict]) -> None:
@@ -509,7 +522,7 @@ def archive_highlights(page, context, profile_url: str, highlights: list[dict], 
 
     archive_manifest = {
         "profile_url": profile_url,
-        "output_folder": str(profile_dir),
+        "output_folder": profile_dir.name,
         "highlight_count": len(selected),
         "total_saved": sum(item["saved_count"] for item in archive_results),
         "highlights": archive_results,

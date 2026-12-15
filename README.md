@@ -160,3 +160,9 @@ Python · Playwright · Chrome DevTools Protocol · PyAutoGUI · OpenCV · Pillo
 ## License
 
 MIT
+
+## Local archive privacy
+
+Keep the dedicated browser profile and output outside any repository. Close the debugging browser after use. New media downloads accept direct HTTPS links on cdninstagram.com and fbcdn.net or their subdomains. Redirects and unknown hosts are skipped. Media source URLs in new manifests omit temporary query parameters and fragments. Folder fields are relative. Existing archives are unchanged and may retain signed URLs. Treat all manifests as private because they still identify accounts and media.
+
+Run `python -m unittest -v test_privacy` for offline policy checks. No login or media is needed.
